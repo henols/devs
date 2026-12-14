@@ -372,7 +372,9 @@ class ContainerManager:
                 project_name=self.project.info.name,
                 container_workspace_name=container_workspace_name,
                 git_remote_url=self.project.info.git_remote_url,
-                rebuild=rebuild_needed or force_rebuild,
+                # Skip the build cache only for a forced rebuild. When the devcontainer
+                # files changed, the layer cache rebuilds just the changed steps.
+                rebuild=force_rebuild,
                 remove_existing=True,
                 debug=debug,
                 config_path=config_path,

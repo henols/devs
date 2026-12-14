@@ -363,3 +363,50 @@ class TestContainerInfo:
         assert info.container_id == ""
         assert info.created is None
         assert info.labels == {}
+
+
+class TestRebuildBuildCache:
+    """A rebuild for changed devcontainer files keeps the build cache; a forced one does not."""
+
+    def _manager(self, mock_project):
+        with patch('devs_common.utils.docker_client.docker') as mock_docker:
+            mock_docker_instance = MagicMock()
+            mock_docker.from_env.return_value = mock_docker_instance
+            mock_docker_instance.ping.return_value = True
+            with patch('devs_common.utils.devcontainer.subprocess.run') as mock_run:
+                mock_run.return_value = Mock(returncode=0)
+                manager = ContainerManager(mock_project)
+        container = {'name': 'dev-test-org-test-repo-alice', 'status': 'running', 'labels': {}}
+        manager.docker.find_containers_by_labels = MagicMock(return_value=[container])
+        manager.docker.stop_container = MagicMock()
+        manager.docker.remove_container = MagicMock()
+        manager.docker.exec_command = MagicMock(return_value=True)
+        manager.devcontainer.up = MagicMock(return_value=True)
+        return manager
+
+    def _start(self, manager, tmp_path, **kwargs):
+        with patch('devs_common.core.container.compute_env_config_hash', return_value='env'), \
+             patch('devs_common.core.container.compute_devcontainer_hash', return_value='new'), \
+             patch('devs_common.core.container.get_env_mount_path', return_value=tmp_path), \
+             patch('devs_common.core.container.DevsConfigLoader.load') as mock_load:
+            mock_load.return_value = Mock(host_devcontainer=False)
+            assert manager.ensure_container_running('alice', tmp_path, **kwargs)
+        return manager.devcontainer.up.call_args.kwargs
+
+    def test_changed_devcontainer_uses_build_cache(self, mock_project, tmp_path):
+        manager = self._manager(mock_project)
+        manager.should_rebuild_image = MagicMock(return_value=(True, 'Devcontainer files changed'))
+
+        up_kwargs = self._start(manager, tmp_path)
+
+        assert up_kwargs['rebuild'] is False
+        assert up_kwargs['remove_existing'] is True
+        manager.docker.remove_container.assert_called()
+
+    def test_force_rebuild_skips_build_cache(self, mock_project, tmp_path):
+        manager = self._manager(mock_project)
+        manager.should_rebuild_image = MagicMock(return_value=(False, 'Devcontainer files unchanged'))
+
+        up_kwargs = self._start(manager, tmp_path, force_rebuild=True)
+
+        assert up_kwargs['rebuild'] is True
