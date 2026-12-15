@@ -312,3 +312,20 @@ def test_overlapping_auth_requests_share_one_login(monkeypatch):
     assert [r["device_code"] for r in results] == ["ABCD-1234", "ABCD-1234"]
     factory.assert_called_once()
     execution.close.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("destinations", "expected"),
+    [
+        (["/home/vscode/.claude", "/workspaces/acme-app-bob"], "/workspaces/acme-app-bob"),
+        # devcontainer.json with workspaceMount target=/workspaces
+        (["/dev", "/workspaces"], "/workspaces"),
+        (["/dev", "/workspaces/"], "/workspaces"),
+        (["/workspaces/a/b", "/home/vscode/.cache/pip"], None),
+    ],
+)
+def test_container_workspace_dir_finds_the_workspace_mount(fake_docker, destinations, expected):
+    fake_docker.api.inspect_container.return_value = {
+        "Mounts": [{"Destination": d} for d in destinations]
+    }
+    assert tunnel_exec.container_workspace_dir("dev-acme-app-bob") == expected

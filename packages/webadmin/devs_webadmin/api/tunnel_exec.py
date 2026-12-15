@@ -132,15 +132,16 @@ def run_tunnel_exec(
 
 
 def container_workspace_dir(container_name: str) -> Optional[str]:
-    """Return the /workspaces/<name> folder a container actually mounts.
+    """Return the workspace folder a container actually mounts.
 
-    Live-mode containers mount the host folder under its own name, so the path
+    Live-mode containers mount the host folder under its own name, and a
+    devcontainer.json can set workspaceMount to /workspaces itself, so the path
     can't be derived from the container name.
     """
     mounts = docker_client().api.inspect_container(container_name).get("Mounts") or []
     for mount in mounts:
-        destination = mount.get("Destination") or ""
+        destination = (mount.get("Destination") or "").rstrip("/")
         parts = destination.strip("/").split("/")
-        if len(parts) == 2 and parts[0] == "workspaces" and parts[1]:
+        if parts[0] == "workspaces" and len(parts) <= 2 and all(parts):
             return destination
     return None
